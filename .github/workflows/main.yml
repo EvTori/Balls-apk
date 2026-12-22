@@ -1,0 +1,37 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Unzip the game project
+        run: |
+          Z=$(ls -t *.zip 2>/dev/null | head -1)
+          if [ -z "$Z" ]; then echo "::error::No .zip file in the repository yet. Upload BallFightRoyale-android.zip, then run this again."; exit 1; fi
+          echo "Using $Z"
+          unzip -q -o "$Z" -d project
+          G=$(find project -maxdepth 3 -name gradlew | head -1)
+          if [ -z "$G" ]; then echo "::error::$Z does not contain the Android project (no gradlew inside)."; exit 1; fi
+          echo "PROJ=$(dirname "$G")" >> "$GITHUB_ENV"
+      - name: Build the APK
+        working-directory: ${{ env.PROJ }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/BallFightRoyale.apk"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: BallFightRoyale-apk
+          path: BallFightRoyale.apk
+      - name: Put the APK on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_RUN_NUMBER" BallFightRoyale.apk --title "Ball Fight Royale (build $GITHUB_RUN_NUMBER)" --notes "Download BallFightRoyale.apk below and open it on your phone."
